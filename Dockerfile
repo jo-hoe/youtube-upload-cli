@@ -1,5 +1,5 @@
 # Use a minimal base image as builder
-FROM alpine:latest as builder
+FROM alpine:latest AS builder
 
 # Install Git and Go
 RUN apk update && apk add --no-cache git go
@@ -7,7 +7,7 @@ RUN apk update && apk add --no-cache git go
 WORKDIR /build
 
 # Shallow clone repo and build it
-RUN git clone --depth 1 https://github.com/porjo/youtubeuploader.git --branch v1.24.4 .
+RUN git clone --depth 1 https://github.com/porjo/youtubeuploader.git --branch v1.25.1 .
 RUN go build -o youtubeuploader /build/cmd/youtubeuploader/main.go
 
 
