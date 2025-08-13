@@ -28,8 +28,18 @@ jobs:
         id: upstream
         run: |
           # Get the latest release from porjo/youtubeuploader
-          LATEST_RELEASE=$(curl -s "https://api.github.com/repos/${{ env.UPSTREAM_REPO }}/releases/latest" | jq -r '.tag_name')
+          LATEST_RELEASE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ env.UPSTREAM_REPO }}/releases/latest" | jq -r '.tag_name')
           echo "Latest upstream release: $LATEST_RELEASE"
+          
+          # Check if we got a valid response
+          if [ "$LATEST_RELEASE" = "null" ] || [ -z "$LATEST_RELEASE" ]; then
+            echo "Error: Could not fetch latest release from GitHub API"
+            echo "Trying alternative method..."
+            # Try getting the latest tag instead
+            LATEST_RELEASE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${{ env.UPSTREAM_REPO }}/tags" | jq -r '.[0].name')
+            echo "Latest tag found: $LATEST_RELEASE"
+          fi
+          
           echo "version=$LATEST_RELEASE" >> $GITHUB_OUTPUT
 
       - name: Get current version from Dockerfile
@@ -45,6 +55,12 @@ jobs:
         run: |
           UPSTREAM_VERSION="${{ steps.upstream.outputs.version }}"
           CURRENT_VERSION="${{ steps.current.outputs.version }}"
+          
+          # Additional validation
+          if [ "$UPSTREAM_VERSION" = "null" ] || [ -z "$UPSTREAM_VERSION" ]; then
+            echo "Error: Could not determine upstream version"
+            exit 1
+          fi
           
           if [ "$UPSTREAM_VERSION" = "$CURRENT_VERSION" ]; then
             echo "No update needed. Current version $CURRENT_VERSION is up to date."
@@ -143,14 +159,25 @@ jobs:
           ---
           *This PR was automatically created by the update-youtubeuploader workflow.*"
           
-          # Create the PR
+          # Create the PR without labels first, then try to add them
           gh pr create \
             --title "Update youtubeuploader to $NEW_VERSION" \
             --body "$PR_BODY" \
             --head "$BRANCH_NAME" \
-            --base main \
-            --label "dependencies,automated"
+            --base main
+          
+          # Try to add labels (ignore if they don't exist)
+          gh pr edit "$BRANCH_NAME" --add-label "automated" || echo "Could not add 'automated' label"
+          gh pr edit "$BRANCH_NAME" --add-label "dependencies" || echo "Could not add 'dependencies' label"
 
       - name: Output summary
         run: |
           if [ "${{ steps.compare.outputs.needs_update }}" = "true" ]; then
+            if [ "${{ steps.pr_check.outputs.pr_exists }}" = "true" ]; then
+              echo "✅ Update available but PR already exists for version ${{ steps.upstream.outputs.version }}"
+            else
+              echo "✅ Created PR to update from ${{ steps.current.outputs.version }} to ${{ steps.upstream.outputs.version }}"
+            fi
+          else
+            echo "✅ No update needed. Current version ${{ steps.current.outputs.version }} is up to date."
+          fi
