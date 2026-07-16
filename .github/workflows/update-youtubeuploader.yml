@@ -1,0 +1,71 @@
+name: Update youtubeuploader version
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'  # every Monday at 06:00 UTC
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Get latest youtubeuploader release
+        id: upstream
+        run: |
+          LATEST=$(curl -fsSL "https://api.github.com/repos/porjo/youtubeuploader/releases/latest" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            | jq -r '.tag_name')
+          echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Get current pinned version from Dockerfile
+        id: current
+        run: |
+          CURRENT=$(grep -oP '(?<=--branch )v[0-9]+\.[0-9]+\.[0-9]+' Dockerfile)
+          echo "version=${CURRENT}" >> "$GITHUB_OUTPUT"
+
+      - name: Check if update is needed
+        id: check
+        run: |
+          if [ "${{ steps.upstream.outputs.version }}" = "${{ steps.current.outputs.version }}" ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "Already on latest (${{ steps.current.outputs.version }}), nothing to do."
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "Upstream ${{ steps.upstream.outputs.version }} differs from current ${{ steps.current.outputs.version }}, updating."
+          fi
+
+      - name: Update Dockerfile
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          sed -i "s|--branch ${{ steps.current.outputs.version }}|--branch ${{ steps.upstream.outputs.version }}|g" Dockerfile
+
+      - name: Get next tag for this repo
+        if: steps.check.outputs.needed == 'true'
+        id: next_tag
+        run: |
+          LATEST_TAG=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          PATCH=$(echo "$LATEST_TAG" | grep -oP '[0-9]+$')
+          PREFIX=$(echo "$LATEST_TAG" | grep -oP '^v[0-9]+\.[0-9]+\.')
+          NEXT="${PREFIX}$((PATCH + 1))"
+          echo "tag=${NEXT}" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push Dockerfile update
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Dockerfile
+          git commit -m ":arrow_up: update youtubeuploader to ${{ steps.upstream.outputs.version }}"
+          git push
+
+      - name: Create release tag
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          git tag "${{ steps.next_tag.outputs.tag }}"
+          git push origin "${{ steps.next_tag.outputs.tag }}"
