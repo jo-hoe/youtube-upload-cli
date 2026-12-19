@@ -7,7 +7,7 @@ RUN apk update && apk add --no-cache git go
 WORKDIR /build
 
 # Shallow clone repo and build it
-RUN git clone --depth 1 https://github.com/porjo/youtubeuploader.git --branch v1.25.5 .
+RUN git clone --depth 1 https://github.com/porjo/youtubeuploader.git --branch v1.26.o .
 RUN go build -o youtubeuploader /build/cmd/youtubeuploader/main.go
 
 
